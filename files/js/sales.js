@@ -963,19 +963,39 @@ document.addEventListener('DOMContentLoaded', function () {
     // 1回の選択（ファイル群・フォルダ）を1台のレジとして追加する。
     // 中身でメイン/サブを判定し、両方が含まれていれば（SHARP フォルダごと・混在選択）機種ごとに分ける。
     // 同じ機種の2台目は、別のSDカードとして改めて追加してもらう（中身からは区別できない）。
-    function sourceLabel(items, isFolder) {
+    function sourceLabel(items, isFolder, card) {
         if (!isFolder) {
             return items.length === 1
                 ? 'ファイル: ' + items[0].path
-                : 'ファイル: ' + items.length + '件（' + items.map(it => it.path).join(', ') + '）';
+                : 'ファイル: ' + items.length + '件' + (items.length <= 3 ? '（' + items.map(it => it.path).join(', ') + '）' : '');
         }
-        const top    = topFolderName(items.map(it => it.path));
-        const models = [...new Set(items.map(it => {
-            const mf = MODEL_FOLDERS.find(m => m.key === modelOfPath(it.path));
-            return mf ? mf.folder : null;
-        }).filter(Boolean))];
-        return 'フォルダ: ' + top + (models.length ? ' / ' + models.join(', ') : '') +
+        return 'フォルダ: ' + (card || topFolderName(items.map(it => it.path))) +
                '（EJFILE.TXT ' + items.length + '件）';
+    }
+
+    // ---- SDカード1枚分の単位に分ける ----
+    // 147 は2台とも同じ構成（ECRXXX15/EJ/日付-n）なので、パスの「…/ECRXXX15」までを1枚とみなす。
+    // 機種フォルダが無いパスは「…/EJ」まで、それも無ければまとめて1つにする。
+    function cardOfPath(path) {
+        const parts = path.split('/');
+        let i = parts.findIndex(p => MODEL_FOLDERS.some(mf => mf.folder === p.toUpperCase()));
+        if (i === -1) i = parts.findIndex(p => p.toUpperCase() === 'EJ') - 1;
+        return i >= 0 ? parts.slice(0, i + 1).join('/') : '';
+    }
+
+    // ---- 2台分が混ざっていないか ----
+    // 1台のレジの取引番号は時刻順に増えていく（9999 の次は 0 に戻る）。
+    // 2台分をつなぐと番号が2系統になり、何度も逆戻りする。中身では台を区別できないので警告だけ出す。
+    function looksMixed(contents) {
+        const nos = splitTransactionBlocks(mergeJournalContents(contents))
+            .map(b => { const m = b.key.match(/ (\d+)$/); return m ? Number(m[1]) : null; })
+            .filter(n => n !== null);
+        let back = 0;
+        for (let i = 1; i < nos.length; i++) {
+            const wrap = nos[i - 1] >= 9000 && nos[i] < 1000;
+            if (nos[i] < nos[i - 1] && !wrap) back++;
+        }
+        return back >= 3;
     }
 
     // items: [{ file, path }]
@@ -989,19 +1009,42 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
-            let added = 0;
-            for (const kind of ['main', 'sub']) {
-                const group = loaded.filter(x => kindOfContent(x.content) === kind);
-                if (group.length === 0) continue;
-                const contents = group.map(x => x.content);
-                const key      = contents.slice().sort().join('\u0000');
-                if (registers.some(r => r.key === key)) {
-                    alert('同じジャーナルがすでに追加されています（' + sourceLabel(group.map(x => x.item), isFolder) + '）。');
-                    continue;
-                }
-                registers.push({ kind: kind, source: sourceLabel(group.map(x => x.item), isFolder), contents: contents, key: key });
-                added++;
+            // SDカードごと → 機種ごとに分ける
+            const cards = new Map();
+            for (const x of loaded) {
+                const card = isFolder ? cardOfPath(x.item.path) : '';
+                if (!cards.has(card)) cards.set(card, []);
+                cards.get(card).push(x);
             }
+
+            let added = 0;
+            const messages = [];
+            for (const [card, list] of cards) {
+                const folderKind = isFolder ? modelOfPath(card) : null;
+                for (const kind of ['main', 'sub']) {
+                    // 機種フォルダが分かるときはそれを正とする（207 のカードに 147 のファイルが紛れていた実例あり）
+                    if (folderKind && folderKind !== kind) continue;
+                    const group = list.filter(x => kindOfContent(x.content) === kind);
+                    if (group.length === 0) continue;
+                    const contents = group.map(x => x.content);
+                    let source = sourceLabel(group.map(x => x.item), isFolder, card);
+                    const stray = folderKind ? list.length - group.length : 0;
+                    if (stray > 0) source += '・機種の違うファイル' + stray + '件を除外';
+                    const key = contents.slice().sort().join('\u0000');
+                    if (registers.some(r => r.key === key)) {
+                        messages.push('同じジャーナルがすでに追加されています（' + source + '）。');
+                        continue;
+                    }
+                    const mixed = looksMixed(contents);
+                    if (mixed) {
+                        messages.push(source + ' は取引番号が2系統あり、同じ機種の2台分が混ざっている可能性があります。' +
+                                      '1台として合算しますが、レジ別に見るときはSDカードごとに分けて追加してください。');
+                    }
+                    registers.push({ kind: kind, source: source, contents: contents, key: key, mixed: mixed });
+                    added++;
+                }
+            }
+            if (messages.length > 0) alert(messages.join('\n\n'));
             if (added > 0) {
                 clearJournalCache();
                 renderRegisterList();
@@ -1037,6 +1080,7 @@ document.addEventListener('DOMContentLoaded', function () {
             '<ul>' + registers.map((r, i) =>
                 `<li><span class="register-name">${escHtml(names[i])}</span>` +
                 `<span class="register-source">${escHtml(r.source)}</span>` +
+                (r.mixed ? '<span class="register-mixed">2台分が混ざっている可能性</span>' : '') +
                 `<button type="button" class="register-remove" data-index="${i}" aria-label="${escHtml(names[i])}を外す">` +
                 '<i class="fa-solid fa-xmark"></i></button></li>'
             ).join('') + '</ul>';
