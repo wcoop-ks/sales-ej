@@ -38,7 +38,10 @@ document.addEventListener('DOMContentLoaded', function () {
         return exportJournalCheck.checked && !exportJournalCheck.disabled;
     }
 
+    // 複数レジの合算では、分類順と信用売りの行名を sales.js が SalesExportData に置く
     function creditLabel() {
+        const d = window.SalesExportData;
+        if (d && d.creditLabel) return d.creditLabel;
         return (window.SalesPage && window.SalesPage.CREDIT_LABEL) || 'クレジット';
     }
 
@@ -51,7 +54,9 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function getSortedCategories(analysisResult) {
-        const order = window.SalesPage ? window.SalesPage.CATEGORY_ORDER : null;
+        const d = window.SalesExportData;
+        const order = (d && d.analysisResult) ? d.categoryOrder
+                    : (window.SalesPage ? window.SalesPage.CATEGORY_ORDER : null);
         return Object.keys(analysisResult).sort((a, b) => {
             if (!order) return a.localeCompare(b);
             const ia = order.indexOf(a);
@@ -103,6 +108,30 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         return rows;
+    }
+
+    // ---- レジ別データ構築（複数レジの合算時のみ）----
+    // 戻り値: { names, rows: [{ category, cells: [{q, a}], total: {q, a} }], totals, payments }
+    function buildRegisterData(registers, analysisResult) {
+        if (!registers || registers.length < 2) return null;
+        const sum = (stats, cat) => {
+            let q = 0, a = 0;
+            for (const [p, c] of Object.entries(stats[cat] || {})) { q += c; a += Number(p) * c; }
+            return { q, a };
+        };
+        const rows = [];
+        const totals = registers.map(() => ({ q: 0, a: 0 }));
+        for (const category of getSortedCategories(analysisResult)) {
+            const cells = registers.map(r => sum(r.categoryStats, category));
+            const total = cells.reduce((t, c) => ({ q: t.q + c.q, a: t.a + c.a }), { q: 0, a: 0 });
+            if (total.q === 0 && total.a === 0) continue;
+            cells.forEach((c, i) => { totals[i].q += c.q; totals[i].a += c.a; });
+            rows.push({ category, cells, total });
+        }
+        const payments = [['現金', 'cash'], [creditLabel(), 'credit']].map(([label, key]) => ({
+            label, values: registers.map(r => (r.paymentStats ? r.paymentStats[key] : 0)),
+        }));
+        return { names: registers.map(r => r.name), creditLabels: registers.map(r => r.creditLabel || creditLabel()), rows, totals, payments };
     }
 
     // ---- 金額別データ構築（全部門横断。集計は sales.js と共通）----
@@ -162,6 +191,28 @@ document.addEventListener('DOMContentLoaded', function () {
                     String(numFmt(d.paymentStats.credit)).padStart(10)
                 );
             }
+        }
+
+        // レジ別（複数レジの合算時）
+        const reg = buildRegisterData(d.registers, d.analysisResult);
+        if (reg) {
+            reg.names.forEach((name, i) => {
+                lines.push('');
+                lines.push('【' + name + '】');
+                lines.push('カテゴリ          販売数    販売額');
+                lines.push('─'.repeat(36));
+                for (const r of reg.rows) {
+                    const c = r.cells[i];
+                    if (c.q === 0 && c.a === 0) continue;
+                    lines.push(r.category.padEnd(10) + String(numFmt(c.q)).padStart(8) + '  ' + String(numFmt(c.a)).padStart(10));
+                }
+                lines.push('─'.repeat(36));
+                lines.push('合計'.padEnd(10) + String(numFmt(reg.totals[i].q)).padStart(8) + '  ' + String(numFmt(reg.totals[i].a)).padStart(10));
+                reg.payments.forEach((p, k) => {
+                    const label = k === 0 ? p.label : reg.creditLabels[i]; // 信用売りはそのレジの印字名
+                    if (p.values[i] !== 0) lines.push(label.padEnd(10) + '          ' + String(numFmt(p.values[i])).padStart(10));
+                });
+            });
         }
 
         // 詳細
@@ -242,6 +293,32 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoa);
         XLSX.utils.book_append_sheet(wb, wsSummary, 'サマリー');
+
+        // レジ別（複数レジの合算時）: 列はレジごとに 販売数・販売額
+        const reg = buildRegisterData(d.registers, d.analysisResult);
+        if (reg) {
+            const head = ['カテゴリ'];
+            reg.names.forEach(n => head.push(n + ' 販売数', n + ' 販売額'));
+            head.push('合計 販売数', '合計 販売額');
+            const aoa = [head];
+            for (const r of reg.rows) {
+                const row = [r.category];
+                r.cells.forEach(c => row.push(c.q, c.a));
+                row.push(r.total.q, r.total.a);
+                aoa.push(row);
+            }
+            const tot = ['合計'];
+            reg.totals.forEach(t => tot.push(t.q, t.a));
+            tot.push(totalQty, totalAmount);
+            aoa.push(tot);
+            for (const p of reg.payments) {
+                const row = [p.label];
+                p.values.forEach(v => row.push('', v));
+                row.push('', p.values.reduce((x, y) => x + y, 0));
+                aoa.push(row);
+            }
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'レジ別');
+        }
 
         // シート2: 詳細（選択時）
         if (includeDetail()) {

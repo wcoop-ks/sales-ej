@@ -1,13 +1,9 @@
 // ======================================================
 // sales.js - EJジャーナル分析 共通UI・ページ操作
 //
-// /main/, /sub/ ページ:
-//   各ページ側で window.SalesPage を定義してから読み込む
-//
-// /common/ ページ:
-//   window.SalesPageMain と window.SalesPageSub を両方定義してから読み込む
-//   ファイル内容の 責任\d+ の有無でメイン/サブを自動判定し
-//   window.SalesPage に動的にセットする
+// window.SalesPageMain（sales-207.js）と window.SalesPageSub（sales-147.js）を
+// 両方定義してから読み込む。ファイル内容の 責任\d+ の有無でメイン/サブを判定する。
+// 選択（SDカード）ごとに1台のレジとして追加でき、複数台はレジごとに解析して合算する。
 // ======================================================
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -33,12 +29,17 @@ document.addEventListener('DOMContentLoaded', function () {
     const rerunDatePanel          = document.getElementById('rerun-date-panel');
     const folderInput             = document.getElementById('journal_folder');
     const folderButton            = document.getElementById('folder-button');
-    const regChoice               = document.getElementById('reg-choice');
 
-    // ---- 選択中のファイルと読み込み済みジャーナル ----
-    let selectedFiles  = [];
-    let selectedLabel  = '';
-    let currentJournal = null;
+    const registerList            = document.getElementById('register-list');
+
+    // ---- 追加済みのレジと読み込み済みジャーナル ----
+    // レジ3台（メイン1・サブ2）を同時に動かす日があるので、SDカード（選択）ごとに
+    // 1台のレジとして追加し、分析ではレジごとに解析してから合算する。
+    // registers: [{ kind: 'main'|'sub', source: 表示用の読み込み元, contents: [ジャーナル本文] }]
+    let registers       = [];
+    let pendingSelects  = Promise.resolve(); // 読み込み中の選択（分析ボタンはこれを待つ）
+    let currentJournals = null;              // 分析中のレジ [{ name, kind, parser, content }]
+    let currentView     = null;              // 表示用の分類順・色分け・信用売りの行名
 
     // ---- 出力用データ保持 ----
     window.SalesExportData = {
@@ -49,19 +50,57 @@ document.addEventListener('DOMContentLoaded', function () {
         regLabel:        null,
     };
 
-    // ---- レジ自動判定 ----
-    function detectAndSetSalesPage(utf8Content) {
-        if (!window.SalesPageMain || !window.SalesPageSub) return;
-        window.SalesPage = /責任\d+/.test(utf8Content)
-            ? window.SalesPageMain
-            : window.SalesPageSub;
-    }
-
     // ---- SalesPage プロパティへのアクセサ ----
     function getCacheContentKey()  { return window.SalesPage.CACHE_CONTENT_KEY; }
     function getCacheFilenameKey() { return window.SalesPage.CACHE_FILENAME_KEY; }
-    function getCategoryClassMap() { return window.SalesPage.CATEGORY_CLASS_MAP; }
-    function getCategoryOrder()    { return window.SalesPage.CATEGORY_ORDER; }
+    function getCategoryClassMap() { return currentView ? currentView.classMap : window.SalesPage.CATEGORY_CLASS_MAP; }
+    function getCategoryOrder()    { return currentView ? currentView.order    : window.SalesPage.CATEGORY_ORDER; }
+    function getCreditLabel()      { return currentView ? currentView.creditLabel : (window.SalesPage.CREDIT_LABEL || 'クレジット'); }
+
+    function sortCategories(cats) {
+        const order = getCategoryOrder();
+        return cats.slice().sort((a, b) => {
+            if (!order) return a.localeCompare(b);
+            const ia = order.indexOf(a), ib = order.indexOf(b);
+            return (ia === -1 ? order.length : ia) - (ib === -1 ? order.length : ib);
+        });
+    }
+
+    // ---- 合算表示の設定 ----
+    // 分類順はメインレジのものを使う（サブレジは順序を持たない）。
+    // 信用売りはメインが「クレジット」、サブが「信用」と印字されるので、混在時は両方を並べる。
+    function buildView(journals) {
+        const parsers  = journals.map(j => j.parser);
+        const classMap = {};
+        parsers.forEach(p => Object.assign(classMap, p.CATEGORY_CLASS_MAP));
+        const withOrder = parsers.find(p => p.CATEGORY_ORDER);
+        const labels    = [...new Set(parsers.map(p => p.CREDIT_LABEL || 'クレジット'))];
+        return {
+            classMap:    classMap,
+            order:       withOrder ? withOrder.CATEGORY_ORDER : null,
+            creditLabel: labels.join('・'),
+        };
+    }
+
+    function parserOfKind(kind) {
+        return kind === 'main' ? window.SalesPageMain : window.SalesPageSub;
+    }
+
+    function kindOfContent(utf8Content) {
+        return /責任\d+/.test(utf8Content) ? 'main' : 'sub';
+    }
+
+    // 同じ機種が複数台あるときは「サブレジ1」「サブレジ2」と番号を振る
+    function registerNames(list) {
+        const BASE  = { main: ['メインレジ', 'XE-A207'], sub: ['サブレジ', 'XE-A147'] };
+        const total = {}, seen = {};
+        list.forEach(r => { total[r.kind] = (total[r.kind] || 0) + 1; });
+        return list.map(r => {
+            seen[r.kind] = (seen[r.kind] || 0) + 1;
+            const [name, model] = BASE[r.kind];
+            return name + (total[r.kind] > 1 ? seen[r.kind] : '') + ' (' + model + ')';
+        });
+    }
 
     // ---- キャッシュ操作 ----
     function setJournalCache(content, fileName) {
@@ -83,7 +122,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function clearJournalCache() {
-        currentJournal = null;
+        currentJournals = null;
         try {
             if (window.SalesPageMain) {
                 localStorage.removeItem(window.SalesPageMain.CACHE_CONTENT_KEY);
@@ -353,14 +392,15 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // 既存パーサをトランザクション単位で再利用して時間帯別に集計
-    function analyzeByTimeBand(content, bandMinutes) {
-        const parser = window.SalesPage;
-        if (!parser || !content) return { bands: [], categories: [] };
+    // journals: [{ parser, filtered }]（レジごとの日付絞り込み済みジャーナル）。全レジを合算する
+    function analyzeByTimeBand(journals, bandMinutes) {
+        if (!journals || journals.length === 0) return { bands: [], categories: [] };
 
         const bandMap = {}; // startMin -> { count, categoryStats }
         const catSet  = new Set();
 
-        for (const b of splitTransactions(content)) {
+        for (const j of journals) for (const b of splitTransactions(j.filtered || '')) {
+            const parser = j.parser;
             if (b.minutes == null) continue;
             const res = parser.parseJournalContent(b.lines.join('\n'));
             const cs  = res.categoryStats || res;
@@ -383,12 +423,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (qty !== 0 || amt !== 0) band.count++;
         }
 
-        const CATEGORY_ORDER = getCategoryOrder();
-        const categories = [...catSet].sort((a, b) => {
-            if (!CATEGORY_ORDER) return a.localeCompare(b);
-            const ia = CATEGORY_ORDER.indexOf(a), ib = CATEGORY_ORDER.indexOf(b);
-            return (ia === -1 ? CATEGORY_ORDER.length : ia) - (ib === -1 ? CATEGORY_ORDER.length : ib);
-        });
+        const categories = sortCategories([...catSet]);
 
         const bands = Object.keys(bandMap).map(Number).sort((a, b) => a - b)
             .filter(startMin => bandMap[startMin].count > 0) // 売上のない空バンド（両替のみ等）は除外
@@ -468,14 +503,14 @@ document.addEventListener('DOMContentLoaded', function () {
         return html + '</div>';
     }
 
-    function renderTimeBand(content) {
+    function renderTimeBand(journals) {
         const section   = document.getElementById('timeband-section');
         const container = document.getElementById('timeband-tables');
         if (!section || !container) return;
 
-        if (!content || !window.SalesPage) { section.style.display = 'none'; return; }
+        if (!journals || journals.length === 0) { section.style.display = 'none'; return; }
 
-        const { bands, categories } = analyzeByTimeBand(content, getBandMinutes());
+        const { bands, categories } = analyzeByTimeBand(journals, getBandMinutes());
         if (bands.length === 0) { section.style.display = 'none'; return; }
 
         section.style.display = '';
@@ -507,7 +542,65 @@ document.addEventListener('DOMContentLoaded', function () {
     window.SalesPriceBreakdown = { build: buildPriceBreakdown, exclude: PRICE_BREAKDOWN_EXCLUDE };
 
     // ---- 結果テーブル描画 ----
-    function renderResults(analysisResult, paymentStats, cancelledWithPayment, everRegistered, startDate, endDate, filteredContent, endExplicit) {
+    // ---- レジ別の内訳表（複数レジを合算したときだけ表示）----
+    // 各セル「個数 / 金額」。パンは単価で登録されないので個数は出さない
+    function buildRegisterBreakdown(perRegister, sortedCategories, CATEGORY_CLASS_MAP) {
+        const cell = (cat, q, a) => (q !== 0 || a !== 0)
+            ? (cat === 'パン' ? '—' : numFmt(q)) + ' / ¥' + numFmt(a)
+            : '—';
+        const sumCat = (stats, cat) => {
+            let q = 0, a = 0;
+            for (const [p, c] of Object.entries(stats[cat] || {})) { q += c; a += Number(p) * c; }
+            return { q: q, a: a };
+        };
+
+        const head = '<th>カテゴリ</th>' + perRegister.map(r => `<th class="amount">${escHtml(r.name)}</th>`).join('') +
+                     '<th class="amount">合計</th>';
+        let rows = '';
+        const regTotals = perRegister.map(() => ({ q: 0, a: 0 }));
+        const all       = { q: 0, a: 0 };
+        for (const cat of sortedCategories) {
+            let cq = 0, ca = 0, cells = '';
+            perRegister.forEach((r, i) => {
+                const { q, a } = sumCat(r.categoryStats, cat);
+                cq += q; ca += a;
+                regTotals[i].q += q; regTotals[i].a += a;
+                cells += `<td class="amount">${cell(cat, q, a)}</td>`;
+            });
+            if (cq === 0 && ca === 0 && cat !== 'パン') continue;
+            all.q += cq; all.a += ca;
+            const cls = CATEGORY_CLASS_MAP[cat] || '';
+            rows += `<tr class="category-${escHtml(cls)}"><td>${escHtml(cat)}</td>${cells}<td class="amount">${cell(cat, cq, ca)}</td></tr>`;
+        }
+        rows += '<tr class="timeband-total"><td>合計</td>' +
+            regTotals.map(t => `<td class="amount">${numFmt(t.q)} / ¥${numFmt(t.a)}</td>`).join('') +
+            `<td class="amount">${numFmt(all.q)} / ¥${numFmt(all.a)}</td></tr>`;
+
+        const payRow = (label, key) => {
+            let sum = 0, cells = '';
+            for (const r of perRegister) {
+                const v = r.paymentStats ? r.paymentStats[key] : 0;
+                sum += v;
+                cells += `<td class="amount">¥${numFmt(v)}</td>`;
+            }
+            return `<tr class="register-payment"><td>${escHtml(label)}</td>${cells}<td class="amount">¥${numFmt(sum)}</td></tr>`;
+        };
+        rows += payRow('現金', 'cash');
+        rows += payRow(getCreditLabel(), 'credit');
+
+        return `<h3 class="register-heading" style="margin-top:40px;">レジ別</h3>
+            <div class="register-matrix-wrap">
+                <table class="timeband-matrix register-matrix">
+                    <thead><tr>${head}</tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+            <p class="timeband-legend register-heading">各カテゴリのセル：個数 / 金額</p>`;
+    }
+
+    function renderResults(analysisResult, paymentStats, cancelledWithPayment, everRegistered, startDate, endDate, filteredContent, endExplicit, perRegister) {
+        perRegister = perRegister || [];
+        const multi = perRegister.length > 1;
         const CATEGORY_CLASS_MAP = getCategoryClassMap();
         const CATEGORY_ORDER     = getCategoryOrder();
 
@@ -522,11 +615,9 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         resultTitle.textContent = titleText;
 
-        const regLabel = (window.SalesPage === window.SalesPageMain)
-            ? 'メインレジ (XE-A207)'
-            : (window.SalesPage === window.SalesPageSub)
-                ? 'サブレジ (XE-A147)'
-                : null;
+        const regLabel = perRegister.length > 0
+            ? perRegister.map(r => r.name).join('・') + (multi ? ' の合算' : '')
+            : null;
 
         const regIndicator = document.getElementById('reg-indicator');
         if (regIndicator) {
@@ -542,18 +633,17 @@ document.addEventListener('DOMContentLoaded', function () {
         window.SalesExportData.startDate             = startDate;
         window.SalesExportData.endDate               = endDate;
         window.SalesExportData.regLabel              = regLabel;
+        window.SalesExportData.categoryOrder         = getCategoryOrder();
+        window.SalesExportData.creditLabel           = getCreditLabel();
+        window.SalesExportData.registers             = multi ? perRegister.map(r => ({
+            name: r.name, categoryStats: r.categoryStats, paymentStats: r.paymentStats,
+            creditLabel: r.parser.CREDIT_LABEL || 'クレジット',
+        })) : null;
 
         if (!analysisResult || Object.keys(analysisResult).length === 0) {
             resultTables.innerHTML = '<p>指定された期間のデータがありません。</p>';
         } else {
-            const sortedCategories = Object.keys(analysisResult).sort((a, b) => {
-                if (!CATEGORY_ORDER) return a.localeCompare(b);
-                const ia = CATEGORY_ORDER.indexOf(a);
-                const ib = CATEGORY_ORDER.indexOf(b);
-                const oa = ia === -1 ? CATEGORY_ORDER.length : ia;
-                const ob = ib === -1 ? CATEGORY_ORDER.length : ib;
-                return oa - ob;
-            });
+            const sortedCategories = sortCategories(Object.keys(analysisResult));
 
             // 集計テーブル
             let totalQty    = 0;
@@ -620,7 +710,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 </tr>`;
                 summaryRows += `<tr style="background-color:#e8f4fd;">
                     <td>—</td>
-                    <td class="amount">${escHtml(window.SalesPage.CREDIT_LABEL || 'クレジット')}</td>
+                    <td class="amount">${escHtml(getCreditLabel())}</td>
                     <td class="amount">${numFmt(paymentStats.credit)}</td>
                 </tr>`;
             }
@@ -685,6 +775,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     </thead>
                     <tbody>${summaryRows}</tbody>
                 </table>
+                ${multi ? buildRegisterBreakdown(perRegister, sortedCategories, CATEGORY_CLASS_MAP) : ''}
 
                 <h3 class="detail-heading" style="margin-top:40px;">詳細</h3>
                 <table class="detailTable">
@@ -721,6 +812,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (cancelledWithPayment && cancelledWithPayment.length > 0) {
                 let rows = cancelledWithPayment.map(tx =>
                     `<tr>
+                        ${multi ? `<td>${escHtml(tx.register || '')}</td>` : ''}
                         <td>${escHtml(tx.date || '')}</td>
                         <td>#${escHtml(tx.txNo || '')}</td>
                         <td class="amount">${numFmt(tx.payment)}</td>
@@ -729,18 +821,18 @@ document.addEventListener('DOMContentLoaded', function () {
                     </tr>`
                 ).join('');
                 warningContainer.innerHTML = `
-                    <div class="cancelled-payment-warning">
+                    <div class="cancelled-payment-warning${multi ? ' with-register' : ''}">
                         <p class="warning-title"><i class="fa-solid fa-triangle-exclamation"></i> 一部入金後に解除された会計があります</p>
                         <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（メインレジは戻品、サブレジは取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
                         <table class="warning-table">
-                            <thead><tr><th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
+                            <thead><tr>${multi ? '<th>レジ</th>' : ''}<th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
                             <tbody>${rows}</tbody>
                         </table>
                     </div>`;
                 warningContainer.style.display = '';
 
                 // ポップアップ表示
-                showWarningPopup(cancelledWithPayment);
+                showWarningPopup(cancelledWithPayment, multi);
             } else {
                 warningContainer.innerHTML = '';
                 warningContainer.style.display = 'none';
@@ -748,7 +840,8 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         // 時間帯別分析
-        renderTimeBand(filteredContent);
+        window.SalesExportData.timebandJournals = perRegister;
+        renderTimeBand(perRegister);
 
         // ジャーナル表示
         if (filteredContent) {
@@ -781,19 +874,46 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // ---- 分析実行 ----
-    function runAnalysis(utf8Content, fileName, startDate, endDate, endExplicit) {
-        currentJournal = { content: utf8Content, fileName: fileName || '' };
-        setJournalCache(utf8Content, fileName || '');
-        const filtered = filterJournalByDate(utf8Content, startDate, endDate);
-        const parsed   = window.SalesPage.parseJournalContent(utf8Content, startDate, endDate);
+    // journals: [{ name, kind, parser, content }]。レジごとに解析してから合算する
+    // （取引番号や訂正ヒントはレジの中でしか意味を持たないため、ジャーナルはつながない）
+    function runAnalysis(journals, startDate, endDate, endExplicit) {
+        currentJournals = journals;
+        currentView     = buildView(journals);
+        window.SalesPage = journals[0].parser; // 単体のパーサを参照する旧コード向け
+        if (journals.length === 1) setJournalCache(journals[0].content, journals[0].name);
 
-        // 旧形式（categoryStatsのみ返す）との互換性
-        const categoryStats        = parsed.categoryStats        || parsed;
-        const paymentStats         = parsed.paymentStats         || null;
-        const cancelledWithPayment = parsed.cancelledWithPayment || [];
-        const everRegistered       = parsed.everRegistered       || null;
+        const categoryStats  = {};
+        const paymentStats   = { cash: 0, credit: 0 };
+        const cancelled      = [];
+        const everRegistered = new Set();
 
-        renderResults(categoryStats, paymentStats, cancelledWithPayment, everRegistered, startDate, endDate, filtered, endExplicit);
+        const perRegister = journals.map(function (j) {
+            const parsed = j.parser.parseJournalContent(j.content, startDate, endDate);
+            const r = {
+                name:           j.name,
+                parser:         j.parser,
+                categoryStats:  parsed.categoryStats || parsed,
+                paymentStats:   parsed.paymentStats  || { cash: 0, credit: 0 },
+                filtered:       filterJournalByDate(j.content, startDate, endDate),
+            };
+            for (const cat in r.categoryStats) {
+                if (!categoryStats[cat]) categoryStats[cat] = {};
+                for (const p in r.categoryStats[cat]) {
+                    categoryStats[cat][p] = (categoryStats[cat][p] || 0) + r.categoryStats[cat][p];
+                }
+            }
+            paymentStats.cash   += r.paymentStats.cash;
+            paymentStats.credit += r.paymentStats.credit;
+            for (const tx of parsed.cancelledWithPayment || []) cancelled.push(Object.assign({ register: j.name }, tx));
+            for (const c of parsed.everRegistered || []) everRegistered.add(c);
+            return r;
+        });
+
+        const filtered = perRegister.length === 1
+            ? perRegister[0].filtered
+            : perRegister.map(r => '===== ' + r.name + ' =====\n' + r.filtered).join('\n\n');
+
+        renderResults(categoryStats, paymentStats, cancelled, everRegistered, startDate, endDate, filtered, endExplicit, perRegister);
     }
 
     // ---- ファイル読み込み ----
@@ -806,30 +926,16 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    function readAndAnalyze(files, label, startDate, endDate, endExplicit) {
-        Promise.all(files.map(readFileAsArrayBuffer)).then(function (buffers) {
-            // 取引が1件もないファイル（書き込み直後の空ファイルなど）は判定から外す
-            const contents = buffers.map(decodeFileContent)
-                .filter(c => /\d{4}年\s*\d{1,2}月\s*\d{1,2}日/.test(c));
-            if (contents.length === 0) {
-                alert('ジャーナルのデータが見つかりませんでした。');
-                return;
-            }
-
-            // メイン/サブの混在チェック
-            const isMain = contents.map(c => /責任\d+/.test(c));
-            if (isMain.some(v => v !== isMain[0])) {
-                alert('メインレジとサブレジのファイルが混在しています。SDカードの ECRXXX10（メイン）か ECRXXX15（サブ）のどちらか一方を選択してください。');
-                return;
-            }
-
-            const utf8 = mergeJournalContents(contents);
-            detectAndSetSalesPage(utf8);
-            clearJournalCache();
-            runAnalysis(utf8, label, startDate, endDate, endExplicit);
-        }).catch(function () {
-            alert('ファイルの読み込みに失敗しました。');
-        });
+    function analyzeRegisters(startDate, endDate, endExplicit) {
+        const names    = registerNames(registers);
+        const journals = registers.map((r, i) => ({
+            name:    names[i],
+            kind:    r.kind,
+            parser:  parserOfKind(r.kind),
+            content: mergeJournalContents(r.contents),
+        }));
+        clearJournalCache();
+        runAnalysis(journals, startDate, endDate, endExplicit);
     }
 
     // ---- 読み込み対象の選別 ----
@@ -853,26 +959,104 @@ document.addEventListener('DOMContentLoaded', function () {
         return Array.from(tops).join(', ');
     }
 
-    // ---- 選択の確定と表示 ----
-    function setSelectedFiles(files, label) {
+    // ---- レジの追加 ----
+    // 1回の選択（ファイル群・フォルダ）を1台のレジとして追加する。
+    // 中身でメイン/サブを判定し、両方が含まれていれば（SHARP フォルダごと・混在選択）機種ごとに分ける。
+    // 同じ機種の2台目は、別のSDカードとして改めて追加してもらう（中身からは区別できない）。
+    function sourceLabel(items, isFolder) {
+        if (!isFolder) {
+            return items.length === 1
+                ? 'ファイル: ' + items[0].path
+                : 'ファイル: ' + items.length + '件（' + items.map(it => it.path).join(', ') + '）';
+        }
+        const top    = topFolderName(items.map(it => it.path));
+        const models = [...new Set(items.map(it => {
+            const mf = MODEL_FOLDERS.find(m => m.key === modelOfPath(it.path));
+            return mf ? mf.folder : null;
+        }).filter(Boolean))];
+        return 'フォルダ: ' + top + (models.length ? ' / ' + models.join(', ') : '') +
+               '（EJFILE.TXT ' + items.length + '件）';
+    }
+
+    // items: [{ file, path }]
+    function addRegisters(items, isFolder) {
+        const job = Promise.all(items.map(it => readFileAsArrayBuffer(it.file))).then(function (buffers) {
+            // 取引が1件もないファイル（書き込み直後の空ファイルなど）は判定から外す
+            const loaded = buffers.map((buf, i) => ({ item: items[i], content: decodeFileContent(buf) }))
+                .filter(x => /\d{4}年\s*\d{1,2}月\s*\d{1,2}日/.test(x.content));
+            if (loaded.length === 0) {
+                alert('ジャーナルのデータが見つかりませんでした。');
+                return;
+            }
+
+            let added = 0;
+            for (const kind of ['main', 'sub']) {
+                const group = loaded.filter(x => kindOfContent(x.content) === kind);
+                if (group.length === 0) continue;
+                const contents = group.map(x => x.content);
+                const key      = contents.slice().sort().join('\u0000');
+                if (registers.some(r => r.key === key)) {
+                    alert('同じジャーナルがすでに追加されています（' + sourceLabel(group.map(x => x.item), isFolder) + '）。');
+                    continue;
+                }
+                registers.push({ kind: kind, source: sourceLabel(group.map(x => x.item), isFolder), contents: contents, key: key });
+                added++;
+            }
+            if (added > 0) {
+                clearJournalCache();
+                renderRegisterList();
+            }
+        }).catch(function () {
+            alert('ファイルの読み込みに失敗しました。');
+        });
+        pendingSelects = pendingSelects.then(() => job);
+        return job;
+    }
+
+    function removeRegister(index) {
+        registers.splice(index, 1);
         clearJournalCache();
-        selectedFiles = files;
-        selectedLabel = label;
-        fileNameDisplay.innerHTML = escHtml(label) + '<br>別のファイルをアップロード';
+        renderRegisterList();
+    }
+
+    function renderRegisterList() {
+        if (registers.length === 0) {
+            fileNameDisplay.textContent = '';
+            dropZoneText.classList.remove('hidden');
+            if (registerList) { registerList.innerHTML = ''; registerList.style.display = 'none'; }
+            return;
+        }
         dropZoneText.classList.add('hidden');
+        fileNameDisplay.innerHTML = '<i class="fa-solid fa-plus"></i> 別のレジを追加';
+        if (!registerList) return;
+
+        const names = registerNames(registers);
+        registerList.innerHTML =
+            '<span class="register-list-title">分析するレジ（' + registers.length + '台' +
+            (registers.length > 1 ? '・合算して集計' : '') + '）</span>' +
+            '<ul>' + registers.map((r, i) =>
+                `<li><span class="register-name">${escHtml(names[i])}</span>` +
+                `<span class="register-source">${escHtml(r.source)}</span>` +
+                `<button type="button" class="register-remove" data-index="${i}" aria-label="${escHtml(names[i])}を外す">` +
+                '<i class="fa-solid fa-xmark"></i></button></li>'
+            ).join('') + '</ul>';
+        registerList.style.display = '';
+        registerList.querySelectorAll('.register-remove').forEach(function (btn) {
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                removeRegister(Number(btn.dataset.index));
+            });
+        });
     }
 
     function selectFiles(files) {
-        hideRegChoice();
         const txtFiles = files.filter(f => isTxtFile(f.name));
         if (txtFiles.length === 0) {
             alert('.txtファイルのみアップロード可能です。');
             return;
         }
-        const label = txtFiles.length === 1
-            ? 'ファイル: ' + txtFiles[0].name
-            : 'ファイル: ' + txtFiles.length + '件（' + txtFiles.map(f => f.name).join(', ') + '）';
-        setSelectedFiles(txtFiles, label);
+        addRegisters(txtFiles.map(f => ({ file: f, path: f.name })), false);
     }
 
     // SDカードの機種フォルダ: ECRXXX10 = メイン (XE-A207)、ECRXXX15 = サブ (XE-A147)
@@ -889,51 +1073,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // items: [{ file, path }]（path はフォルダからの相対パス）
     function selectFolderItems(items) {
-        hideRegChoice();
         const journals = items.filter(it => isJournalPath(it.path));
         if (journals.length === 0) {
             alert('フォルダ内に EJFILE.TXT が見つかりません。SDカードの SHARP / ECRXXX10 / ECRXXX15 フォルダを選択してください。');
             return;
         }
-
-        // SHARP ごと選ばれた場合は機種フォルダで分け、どちらを分析するか選ばせる
-        const groups = MODEL_FOLDERS
-            .map(mf => Object.assign({}, mf, { items: journals.filter(it => modelOfPath(it.path) === mf.key) }))
-            .filter(g => g.items.length > 0);
-        if (groups.length > 1) {
-            showRegChoice(groups, topFolderName(journals.map(it => it.path)));
-            return;
-        }
-
-        const label = 'フォルダ: ' + topFolderName(journals.map(it => it.path)) +
-                      '（EJFILE.TXT ' + journals.length + '件）';
-        setSelectedFiles(journals.map(it => it.file), label);
-    }
-
-    // ---- メイン/サブの選択（SHARP フォルダごと選ばれたとき）----
-    function showRegChoice(groups, top) {
-        if (!regChoice) return;
-        regChoice.innerHTML = '<span class="reg-choice-title">分析するレジ</span>' + groups.map((g, i) =>
-            `<label class="reg-choice-option"><input type="radio" name="reg-choice" value="${i}"${i === 0 ? ' checked' : ''}> ` +
-            `${escHtml(g.label)}（${g.items.length}件）</label>`
-        ).join('');
-        regChoice.style.display = '';
-
-        function apply(i) {
-            const g = groups[i];
-            setSelectedFiles(g.items.map(it => it.file),
-                'フォルダ: ' + top + ' / ' + g.folder + '（EJFILE.TXT ' + g.items.length + '件）');
-        }
-        regChoice.querySelectorAll('input[name="reg-choice"]').forEach(function (radio) {
-            radio.addEventListener('change', function () { apply(Number(radio.value)); });
-        });
-        apply(0);
-    }
-
-    function hideRegChoice() {
-        if (!regChoice) return;
-        regChoice.innerHTML = '';
-        regChoice.style.display = 'none';
+        addRegisters(journals, true);
     }
 
     // ---- ドロップされたフォルダの展開 ----
@@ -988,13 +1133,14 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // ---- 一部入金後解除の警告ポップアップ ----
-    function showWarningPopup(cancelledList) {
+    function showWarningPopup(cancelledList, multi) {
         const modal = document.getElementById('warning-popup-modal');
         const body  = document.getElementById('warning-popup-body');
         if (!modal || !body) return;
 
         let rows = cancelledList.map(tx =>
             `<tr>
+                ${multi ? `<td>${escHtml(tx.register || '')}</td>` : ''}
                 <td>${escHtml(tx.date || '')}</td>
                 <td>#${escHtml(tx.txNo || '')}</td>
                 <td class="amount">${numFmt(tx.payment)}</td>
@@ -1005,8 +1151,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         body.innerHTML = `
             <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（メインレジは戻品、サブレジは取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
-            <table class="warning-table">
-                <thead><tr><th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
+            <table class="warning-table${multi ? ' with-register' : ''}">
+                <thead><tr>${multi ? '<th>レジ</th>' : ''}<th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table>`;
 
@@ -1093,14 +1239,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
-            if (selectedFiles.length === 0) {
-                alert('ファイルが選択されていません。');
-                return;
-            }
-
             document.activeElement.blur();
-            if (!endExplicit) setDateInputs('end', startDate);
-            readAndAnalyze(selectedFiles, selectedLabel, startDate, endDate, endExplicit);
+            pendingSelects.then(function () {
+                if (registers.length === 0) {
+                    alert('ファイルが選択されていません。');
+                    return;
+                }
+                if (!endExplicit) setDateInputs('end', startDate);
+                analyzeRegisters(startDate, endDate, endExplicit);
+            });
         });
     }
 
@@ -1108,8 +1255,15 @@ document.addEventListener('DOMContentLoaded', function () {
     if (rerunButton) {
         rerunButton.addEventListener('click', function () {
             // 何か月分も読み込むと localStorage に入りきらないので、メモリー上の内容を優先する
-            const cache = currentJournal || getJournalCache();
-            if (!cache.content) {
+            let journals = currentJournals;
+            if (!journals) {
+                const cache = getJournalCache();
+                if (cache.content) {
+                    const kind = kindOfContent(cache.content);
+                    journals = [{ name: registerNames([{ kind: kind }])[0], kind: kind, parser: parserOfKind(kind), content: cache.content }];
+                }
+            }
+            if (!journals) {
                 alert('保持されたファイル情報がありません。再度ファイルをアップロードしてください。');
                 return;
             }
@@ -1125,7 +1279,7 @@ document.addEventListener('DOMContentLoaded', function () {
             rerunToggleButton.setAttribute('aria-expanded', 'false');
             rerunDatePanel.classList.remove('visible');
 
-            runAnalysis(cache.content, cache.fileName, startDate, endDate, endExplicit);
+            runAnalysis(journals, startDate, endDate, endExplicit);
 
             if (startDate) setDateInputs('start', startDate);
             if (endExplicit && endDate) setDateInputs('end', endDate);
@@ -1161,11 +1315,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         fileInput.value = '';
         if (folderInput) folderInput.value = '';
-        selectedFiles = [];
-        selectedLabel = '';
-        hideRegChoice();
-        fileNameDisplay.textContent = '';
-        dropZoneText.classList.remove('hidden');
+        registers = [];
+        renderRegisterList();
         clearJournalCache();
         hideError();
 
@@ -1217,7 +1368,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const timebandGranularity = document.getElementById('timeband-granularity');
     if (timebandGranularity) {
         timebandGranularity.addEventListener('change', function () {
-            renderTimeBand(window.SalesExportData.filteredContent);
+            renderTimeBand(window.SalesExportData.timebandJournals);
         });
     }
 

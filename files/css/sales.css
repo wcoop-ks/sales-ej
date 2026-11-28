@@ -328,22 +328,64 @@ a.button:hover {
     font-size: 13px;
     color: #999;
 }
-.reg-choice {
+.register-list {
     margin-top: 10px;
     padding: 10px 12px;
     border-radius: 8px;
     background-color: #f0f8f0;
 }
-.reg-choice-title {
+.register-list-title {
     display: block;
     margin-bottom: 6px;
     font-weight: bold;
     color: #333;
 }
-.reg-choice-option {
-    display: block;
-    padding: 4px 0;
+.register-list ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.register-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    padding: 6px 0;
+    border-top: 1px solid #dcebdc;
+}
+.register-list li:first-child {
+    border-top: none;
+}
+.register-name {
+    font-weight: bold;
+    color: #2e7d32;
+}
+.register-source {
+    flex: 1 1 200px;
+    min-width: 0;
+    font-size: 13px;
+    color: #777;
+    overflow-wrap: anywhere;
+}
+.register-remove {
+    margin-left: auto;
+    border: none;
+    background: none;
+    color: #999;
+    font-size: 16px;
     cursor: pointer;
+    padding: 4px 8px;
+}
+.register-remove:hover {
+    color: #c62828;
+}
+/* レジ別の内訳表（狭い画面では横スクロール） */
+.register-matrix-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.register-matrix .register-payment td {
+    background-color: #e8f4fd;
 }
 
 .upload-form {
@@ -701,7 +743,11 @@ a.button:hover {
 }
 /* 日付・No.・金額は折り返さない */
 .warning-table th:nth-child(-n+3),
-.warning-table td:nth-child(-n+3) {
+.warning-table td:nth-child(-n+3),
+.with-register .warning-table th:nth-child(4),
+.with-register .warning-table td:nth-child(4),
+.warning-table.with-register th:nth-child(4),
+.warning-table.with-register td:nth-child(4) {
     white-space: nowrap;
 }
 
@@ -826,6 +872,19 @@ a.button:hover {
     .warning-table td {
         font-size: 45pt;
         padding: 12px 18px;
+    }
+    /* レジ別は列が多いので小さめにし、折り返しを許す */
+    .register-matrix-wrap {
+        overflow: visible;
+    }
+    .register-matrix th,
+    .register-matrix td {
+        font-size: 34pt;
+        padding: 10px 12px;
+        white-space: normal;
+    }
+    .register-matrix .register-payment td {
+        background-color: #e8f4fd !important;
     }
     /* 時間帯別分析は印刷に含めない */
     #timeband-section {

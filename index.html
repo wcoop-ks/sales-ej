@@ -20,7 +20,7 @@
                 <!-- アップロードフォーム -->
                 <div class="upload-form" id="upload-form-section">
                     <h2>ファイルアップロード</h2>
-                    <p class="instructions">EJFILE.TXTをアップロードしてください（メイン・サブ自動判定、複数ファイル可）</p>
+                    <p class="instructions">EJFILE.TXTをアップロードしてください（メイン・サブ自動判定、複数ファイル可）。複数のレジを動かした日は、SDカードごとに続けて追加すると合算して集計します</p>
                     <p id="error-message" style="color:red; display:none;"></p>
 
                     <div class="form-group">
@@ -38,8 +38,8 @@
                         <button type="button" id="folder-button" class="folder-button">
                             <i class="fa-solid fa-folder-open"></i> フォルダを選択
                         </button>
-                        <p class="folder-hint">SDカードの SHARP フォルダ（または中の ECRXXX10 = メイン / ECRXXX15 = サブ）を選ぶと、EJFILE.TXT をまとめて読み込みます</p>
-                        <div id="reg-choice" class="reg-choice" style="display:none;"></div>
+                        <p class="folder-hint">SDカードの SHARP フォルダ（または中の ECRXXX10 = メイン / ECRXXX15 = サブ）を選ぶと、EJFILE.TXT をまとめて読み込みます。1回の選択が1台のレジになります（サブレジ2台は1台ずつ追加）</p>
+                        <div id="register-list" class="register-list" style="display:none;"></div>
                         <input type="file" id="journal_folder" webkitdirectory multiple style="display:none;">
                     </div>
 
