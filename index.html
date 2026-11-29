@@ -20,7 +20,7 @@
                 <!-- アップロードフォーム -->
                 <div class="upload-form" id="upload-form-section">
                     <h2>ファイルアップロード</h2>
-                    <p class="instructions">EJFILE.TXTをアップロードしてください（メイン・サブ自動判定、複数ファイル可）。複数のレジを動かした日は、SDカードごとに続けて追加すると合算して集計します</p>
+                    <p class="instructions">EJFILE.TXTをアップロードしてください（機種は自動判定、複数ファイル可）。複数のレジを動かした日は、SDカードごとに続けて追加すると合算して集計します</p>
                     <p id="error-message" style="color:red; display:none;"></p>
 
                     <div class="form-group">
@@ -38,7 +38,7 @@
                         <button type="button" id="folder-button" class="folder-button">
                             <i class="fa-solid fa-folder-open"></i> フォルダを選択
                         </button>
-                        <p class="folder-hint">SDカードの SHARP フォルダ（または中の ECRXXX10 = メイン / ECRXXX15 = サブ）を選ぶと、EJFILE.TXT をまとめて読み込みます。1回の選択が1台のレジになります（サブレジ2台は1台ずつ追加）</p>
+                        <p class="folder-hint">SDカードの SHARP フォルダ（または中の ECRXXX10 = XE-A207 / ECRXXX15 = XE-A147）を選ぶと、EJFILE.TXT をまとめて読み込みます。SDカード1枚が1台のレジになります（POS2・POS3 は1台ずつ追加）</p>
                         <div id="register-list" class="register-list" style="display:none;"></div>
                         <input type="file" id="journal_folder" webkitdirectory multiple style="display:none;">
                     </div>
@@ -209,14 +209,14 @@
                 </button>
                 <h2>操作手順</h2>
                 <h3>SDカードの取り出し</h3>
-                <h4>メインレジ (XE-A207)</h4>
+                <h4>POS1 (XE-A207)</h4>
                 <p>1. モード切替を押す<br>
                 2. SDカードを選択<br>
                 3. 書き込みのみを選択<br>
                 4. 電子ジャーナルを選択<br>
                 5. 実行を選択<br>
                 6. 実行前の画面に戻ったらSDカードを取り出す</p>
-                <h4>サブレジ (XE-A147)</h4>
+                <h4>POS2・POS3 (XE-A147)</h4>
                 <p>0. 通常通り締め作業（キーを精算に合わせ現/預/替を押す）を行う<br>
                 1. 印字が終わったらSDカードを取り出す</p>
                 <h3>ジャーナル保存場所</h3>

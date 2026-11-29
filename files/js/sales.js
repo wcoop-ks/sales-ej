@@ -90,17 +90,19 @@ document.addEventListener('DOMContentLoaded', function () {
         return /責任\d+/.test(utf8Content) ? 'main' : 'sub';
     }
 
-    // レジスタ番号が設定されていれば「サブレジ No.2」、
-    // 000000 のままの同じ機種が複数台あるときは「サブレジ1」「サブレジ2」と追加順に番号を振る
+    // レジの呼び名は店での呼び方に合わせて POS1〜3（POS1 = XE-A207、POS2・POS3 = XE-A147）。
+    //   レジスタ番号が設定されていれば「POS<番号>」。
+    //   000000 のままの XE-A207 は1台しかないので POS1。
+    //   000000 のままの XE-A147 はどちらの POS か分からないので機種名にし、複数台なら追加順に (1)(2) を付ける
+    const MODEL_NAMES = { main: 'XE-A207', sub: 'XE-A147' };
     function registerNames(list) {
-        const BASE  = { main: ['メインレジ', 'XE-A207'], sub: ['サブレジ', 'XE-A147'] };
         const total = {}, seen = {};
         list.forEach(r => { if (!r.regNo) total[r.kind] = (total[r.kind] || 0) + 1; });
         return list.map(r => {
-            const [name, model] = BASE[r.kind];
-            if (r.regNo) return name + ' No.' + Number(r.regNo) + ' (' + model + ')';
+            if (r.regNo) return 'POS' + Number(r.regNo);
+            if (r.kind === 'main' && total.main === 1) return 'POS1';
             seen[r.kind] = (seen[r.kind] || 0) + 1;
-            return name + (total[r.kind] > 1 ? seen[r.kind] : '') + ' (' + model + ')';
+            return MODEL_NAMES[r.kind] + (total[r.kind] > 1 ? ' (' + seen[r.kind] + ')' : '');
         });
     }
 
@@ -833,7 +835,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 warningContainer.innerHTML = `
                     <div class="cancelled-payment-warning${multi ? ' with-register' : ''}">
                         <p class="warning-title"><i class="fa-solid fa-triangle-exclamation"></i> 一部入金後に解除された会計があります</p>
-                        <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（メインレジは戻品、サブレジは取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
+                        <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（XE-A207 は戻品、XE-A147 は取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
                         <table class="warning-table">
                             <thead><tr>${multi ? '<th>レジ</th>' : ''}<th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
                             <tbody>${rows}</tbody>
@@ -1130,8 +1132,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // SDカードの機種フォルダ: ECRXXX10 = メイン (XE-A207)、ECRXXX15 = サブ (XE-A147)
     const MODEL_FOLDERS = [
-        { key: 'main', folder: 'ECRXXX10', label: 'メインレジ (XE-A207)' },
-        { key: 'sub',  folder: 'ECRXXX15', label: 'サブレジ (XE-A147)' },
+        { key: 'main', folder: 'ECRXXX10', label: 'XE-A207' },
+        { key: 'sub',  folder: 'ECRXXX15', label: 'XE-A147' },
     ];
 
     function modelOfPath(path) {
@@ -1219,7 +1221,7 @@ document.addEventListener('DOMContentLoaded', function () {
         ).join('');
 
         body.innerHTML = `
-            <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（メインレジは戻品、サブレジは取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
+            <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（XE-A207 は戻品、XE-A147 は取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
             <table class="warning-table${multi ? ' with-register' : ''}">
                 <thead><tr>${multi ? '<th>レジ</th>' : ''}<th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
                 <tbody>${rows}</tbody>
