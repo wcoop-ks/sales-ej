@@ -375,4 +375,4 @@ document.addEventListener('DOMContentLoaded', function () {
             if (fmt === 'xlsx') exportXlsx();
         });
     }
-});
+});

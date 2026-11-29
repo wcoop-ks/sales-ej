@@ -90,16 +90,26 @@ document.addEventListener('DOMContentLoaded', function () {
         return /責任\d+/.test(utf8Content) ? 'main' : 'sub';
     }
 
-    // 同じ機種が複数台あるときは「サブレジ1」「サブレジ2」と番号を振る
+    // レジスタ番号が設定されていれば「サブレジ No.2」、
+    // 000000 のままの同じ機種が複数台あるときは「サブレジ1」「サブレジ2」と追加順に番号を振る
     function registerNames(list) {
         const BASE  = { main: ['メインレジ', 'XE-A207'], sub: ['サブレジ', 'XE-A147'] };
         const total = {}, seen = {};
-        list.forEach(r => { total[r.kind] = (total[r.kind] || 0) + 1; });
+        list.forEach(r => { if (!r.regNo) total[r.kind] = (total[r.kind] || 0) + 1; });
         return list.map(r => {
-            seen[r.kind] = (seen[r.kind] || 0) + 1;
             const [name, model] = BASE[r.kind];
+            if (r.regNo) return name + ' No.' + Number(r.regNo) + ' (' + model + ')';
+            seen[r.kind] = (seen[r.kind] || 0) + 1;
             return name + (total[r.kind] > 1 ? seen[r.kind] : '') + ' (' + model + ')';
         });
+    }
+
+    // ---- レジスタ番号 ----
+    // 取引番号の行 "000002#4586" の先頭6桁。レジ本体で設定し、初期値は 000000（未設定扱い）。
+    // 設定を変えた日のファイルには変更前の 000000 も混ざるので、000000 以外の最後の番号をそのファイルの番号とする。
+    function regNoOfContent(content) {
+        const nos = (content.match(/^\s*\d{6}(?=#\d+)/gm) || []).map(x => x.trim()).filter(x => x !== '000000');
+        return nos.length ? nos[nos.length - 1] : '';
     }
 
     // ---- キャッシュ操作 ----
@@ -1024,11 +1034,25 @@ document.addEventListener('DOMContentLoaded', function () {
                 for (const kind of ['main', 'sub']) {
                     // 機種フォルダが分かるときはそれを正とする（207 のカードに 147 のファイルが紛れていた実例あり）
                     if (folderKind && folderKind !== kind) continue;
-                    const group = list.filter(x => kindOfContent(x.content) === kind);
-                    if (group.length === 0) continue;
+                    const ofKind = list.filter(x => kindOfContent(x.content) === kind);
+                    if (ofKind.length === 0) continue;
+                    // レジスタ番号ごとに分ける。番号の無い（000000 だけの）ファイルは、同じSDカードに番号付きが
+                    // 1種類だけならそのレジのもの（設定変更前の分）とみなし、それ以外は番号なしの1台にまとめる
+                    const byNo = new Map();
+                    for (const x of ofKind) {
+                        const no = regNoOfContent(x.content);
+                        if (!byNo.has(no)) byNo.set(no, []);
+                        byNo.get(no).push(x);
+                    }
+                    const numbered = [...byNo.keys()].filter(Boolean);
+                    if (isFolder && byNo.has('') && numbered.length === 1) {
+                        byNo.get(numbered[0]).unshift(...byNo.get(''));
+                        byNo.delete('');
+                    }
+                  for (const [regNo, group] of byNo) {
                     const contents = group.map(x => x.content);
                     let source = sourceLabel(group.map(x => x.item), isFolder, card);
-                    const stray = folderKind ? list.length - group.length : 0;
+                    const stray = folderKind ? list.length - ofKind.length : 0;
                     if (stray > 0) source += '・機種の違うファイル' + stray + '件を除外';
                     const key = contents.slice().sort().join('\u0000');
                     if (registers.some(r => r.key === key)) {
@@ -1040,8 +1064,9 @@ document.addEventListener('DOMContentLoaded', function () {
                         messages.push(source + ' は取引番号が2系統あり、同じ機種の2台分が混ざっている可能性があります。' +
                                       '1台として合算しますが、レジ別に見るときはSDカードごとに分けて追加してください。');
                     }
-                    registers.push({ kind: kind, source: source, contents: contents, key: key, mixed: mixed });
+                    registers.push({ kind: kind, regNo: regNo, source: source, contents: contents, key: key, mixed: mixed });
                     added++;
+                  }
                 }
             }
             if (messages.length > 0) alert(messages.join('\n\n'));
@@ -1441,4 +1466,4 @@ document.addEventListener('DOMContentLoaded', function () {
     // ---- 初期状態 ----
     resultSection.classList.remove('visible');
     uploadFormSection.classList.remove('hidden');
-});
+});
