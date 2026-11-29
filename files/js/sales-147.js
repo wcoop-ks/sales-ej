@@ -87,7 +87,7 @@ window.SalesPageSub = {
 
             txSeq++;
             txItems = [];
-            const txNoMatch = txText.match(/000000#(\d+)/);
+            const txNoMatch = txText.match(/^\d{6}#(\d+)/m);
             const txNo      = txNoMatch ? txNoMatch[1] : null;
             let   txPayment = 0;
 

@@ -267,9 +267,9 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         for (const b of blocks) {
-            const txLine = b.lines.find(l => /^000000#\d+/.test(l.trim()));
+            const txLine = b.lines.find(l => /^\d{6}#\d+/.test(l.trim()));
             b.key = txLine
-                ? b.time + ' ' + txLine.trim().match(/^000000#(\d+)/)[1]
+                ? b.time + ' ' + txLine.trim().match(/^\d{6}#(\d+)/)[1]
                 : b.lines.join('\n');
         }
         return blocks;
