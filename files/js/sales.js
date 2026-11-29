@@ -1441,4 +1441,4 @@ document.addEventListener('DOMContentLoaded', function () {
     // ---- 初期状態 ----
     resultSection.classList.remove('visible');
     uploadFormSection.classList.remove('hidden');
-});
+});
