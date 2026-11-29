@@ -161,8 +161,8 @@ window.SalesPageMain = {
                 continue;
             }
 
-            // トランザクション番号行: "000000#1062       永見"
-            const txNoMatch = line.match(/^000000#(\d+)/);
+            // トランザクション番号行: "000000#1062       永見"（先頭6桁はレジスタ番号。初期値 000000）
+            const txNoMatch = line.match(/^\d{6}#(\d+)/);
             if (txNoMatch) {
                 currentTxNo = txNoMatch[1];
                 continue;
