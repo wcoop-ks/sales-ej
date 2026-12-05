@@ -1077,6 +1077,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (messages.length > 0) alert(messages.join('\n\n'));
             if (added > 0) {
+                sortRegisters();
                 clearJournalCache();
                 renderRegisterList();
                 reanalyzeIfShowingResults();
@@ -1086,6 +1087,13 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         pendingSelects = pendingSelects.then(() => job);
         return job;
+    }
+
+    // POS の番号順に並べる（POS2 → POS1 の順に追加しても POS1, POS2 と表示する）。
+    // 番号の無い XE-A207 は POS1 扱い。番号の無い XE-A147 はどの POS か分からないので最後に、追加順のまま置く
+    function sortRegisters() {
+        const order = r => r.regNo ? Number(r.regNo) : (r.kind === 'main' ? 1 : Infinity);
+        registers.sort((a, b) => order(a) - order(b)); // sort は安定なので同順位は追加順のまま
     }
 
     function removeRegister(index) {
