@@ -384,6 +384,30 @@ a.button:hover {
 .register-remove:hover {
     color: #c62828;
 }
+/* 結果画面のレジ一覧と追加ボタン */
+.result-registers {
+    margin: 0 0 24px;
+    padding: 10px 12px;
+    border: 2px dashed transparent;
+    border-radius: 10px;
+    background-color: #fafafa;
+}
+.result-registers.dragover {
+    border-color: #4CAF50;
+    background-color: #e8f5e9;
+}
+.result-registers .register-list {
+    margin-top: 0;
+}
+.result-register-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.result-register-actions .folder-button {
+    flex: 1 1 200px;
+    width: auto;
+}
 /* レジ別の内訳表（狭い画面では横スクロール） */
 .register-matrix-wrap {
     overflow-x: auto;
@@ -770,6 +794,7 @@ a.button:hover {
         color: #000;
     }
     .upload-form,
+    .result-registers,
     .rerun-date-form,
     .journal-display-container,
     .result-actions,

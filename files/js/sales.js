@@ -31,6 +31,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const folderButton            = document.getElementById('folder-button');
 
     const registerList            = document.getElementById('register-list');
+    const resultRegisterList      = document.getElementById('result-register-list');
+    const resultRegisters         = document.getElementById('result-registers');
 
     // ---- 追加済みのレジと読み込み済みジャーナル ----
     // レジ3台（メイン1・サブ2）を同時に動かす日があるので、SDカード（選択）ごとに
@@ -40,6 +42,7 @@ document.addEventListener('DOMContentLoaded', function () {
     let pendingSelects  = Promise.resolve(); // 読み込み中の選択（分析ボタンはこれを待つ）
     let currentJournals = null;              // 分析中のレジ [{ name, kind, parser, content }]
     let currentView     = null;              // 表示用の分類順・色分け・信用売りの行名
+    let lastRun         = null;              // 直近の分析の日付（結果画面でレジを足し引きしたときの再集計用）
 
     // ---- 出力用データ保持 ----
     window.SalesExportData = {
@@ -890,6 +893,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // （取引番号や訂正ヒントはレジの中でしか意味を持たないため、ジャーナルはつながない）
     function runAnalysis(journals, startDate, endDate, endExplicit) {
         currentJournals = journals;
+        lastRun         = { startDate: startDate, endDate: endDate, endExplicit: endExplicit };
         currentView     = buildView(journals);
         window.SalesPage = journals[0].parser; // 単体のパーサを参照する旧コード向け
         if (journals.length === 1) setJournalCache(journals[0].content, journals[0].name);
@@ -1075,6 +1079,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (added > 0) {
                 clearJournalCache();
                 renderRegisterList();
+                reanalyzeIfShowingResults();
             }
         }).catch(function () {
             alert('ファイルの読み込みに失敗しました。');
@@ -1087,21 +1092,39 @@ document.addEventListener('DOMContentLoaded', function () {
         registers.splice(index, 1);
         clearJournalCache();
         renderRegisterList();
+        if (resultSection.classList.contains('visible')) {
+            if (registers.length === 0) doReset();
+            else reanalyzeIfShowingResults();
+        }
+    }
+
+    // 結果画面でレジを足し引きしたら、直近と同じ日付で集計しなおす
+    function reanalyzeIfShowingResults() {
+        if (!lastRun || !resultSection.classList.contains('visible') || registers.length === 0) return;
+        analyzeRegisters(lastRun.startDate, lastRun.endDate, lastRun.endExplicit);
     }
 
     function renderRegisterList() {
         if (registers.length === 0) {
             fileNameDisplay.textContent = '';
             dropZoneText.classList.remove('hidden');
-            if (registerList) { registerList.innerHTML = ''; registerList.style.display = 'none'; }
+        } else {
+            dropZoneText.classList.add('hidden');
+            fileNameDisplay.innerHTML = '<i class="fa-solid fa-plus"></i> 別のレジを追加';
+        }
+        // アップロード画面と結果画面の両方に同じ一覧を出す
+        [registerList, resultRegisterList].forEach(fillRegisterList);
+    }
+
+    function fillRegisterList(container) {
+        if (!container) return;
+        if (registers.length === 0) {
+            container.innerHTML = '';
+            container.style.display = 'none';
             return;
         }
-        dropZoneText.classList.add('hidden');
-        fileNameDisplay.innerHTML = '<i class="fa-solid fa-plus"></i> 別のレジを追加';
-        if (!registerList) return;
-
         const names = registerNames(registers);
-        registerList.innerHTML =
+        container.innerHTML =
             '<span class="register-list-title">分析するレジ（' + registers.length + '台' +
             (registers.length > 1 ? '・合算して集計' : '') + '）</span>' +
             '<ul>' + registers.map((r, i) =>
@@ -1111,8 +1134,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 `<button type="button" class="register-remove" data-index="${i}" aria-label="${escHtml(names[i])}を外す">` +
                 '<i class="fa-solid fa-xmark"></i></button></li>'
             ).join('') + '</ul>';
-        registerList.style.display = '';
-        registerList.querySelectorAll('.register-remove').forEach(function (btn) {
+        container.style.display = '';
+        container.querySelectorAll('.register-remove').forEach(function (btn) {
             btn.addEventListener('click', function (e) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1261,20 +1284,43 @@ document.addEventListener('DOMContentLoaded', function () {
             e.preventDefault();
             e.stopPropagation();
             dropZone.classList.remove('dragover');
+            handleDrop(e);
+        });
+    }
 
-            // フォルダが含まれていれば中を辿る（エントリはイベント中に取得する必要がある）
-            const entries = Array.from(e.dataTransfer.items || [])
-                .map(it => it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)
-                .filter(Boolean);
-            if (entries.some(en => en.isDirectory)) {
-                Promise.all(entries.map(collectFromEntry))
-                    .then(lists => selectFolderItems([].concat(...lists)))
-                    .catch(() => alert('フォルダの読み込みに失敗しました。'));
-                return;
-            }
+    function handleDrop(e) {
+        // フォルダが含まれていれば中を辿る（エントリはイベント中に取得する必要がある）
+        const entries = Array.from(e.dataTransfer.items || [])
+            .map(it => it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)
+            .filter(Boolean);
+        if (entries.some(en => en.isDirectory)) {
+            Promise.all(entries.map(collectFromEntry))
+                .then(lists => selectFolderItems([].concat(...lists)))
+                .catch(() => alert('フォルダの読み込みに失敗しました。'));
+            return;
+        }
 
-            const files = Array.from(e.dataTransfer.files);
-            if (files.length > 0) selectFiles(files);
+        const files = Array.from(e.dataTransfer.files);
+        if (files.length > 0) selectFiles(files);
+    }
+
+    // ---- 結果画面からのレジ追加 ----
+    if (resultRegisters) {
+        const addFolder = document.getElementById('result-add-folder');
+        const addFile   = document.getElementById('result-add-file');
+        if (addFolder && folderInput) addFolder.addEventListener('click', function (e) { e.preventDefault(); folderInput.click(); });
+        if (addFile && fileInput)     addFile.addEventListener('click',   function (e) { e.preventDefault(); fileInput.click(); });
+        resultRegisters.addEventListener('dragover', function (e) {
+            e.preventDefault();
+            resultRegisters.classList.add('dragover');
+        });
+        resultRegisters.addEventListener('dragleave', function () {
+            resultRegisters.classList.remove('dragover');
+        });
+        resultRegisters.addEventListener('drop', function (e) {
+            e.preventDefault();
+            resultRegisters.classList.remove('dragover');
+            handleDrop(e);
         });
     }
 

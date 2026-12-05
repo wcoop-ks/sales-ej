@@ -80,6 +80,19 @@
                 <div class="result-section" id="result-section">
                     <h2 id="result-title">分析結果</h2>
                     <p id="reg-indicator" class="reg-indicator"></p>
+                    <!-- 結果を見ながらレジ（SDカード）を追加・削除する。変えると同じ日付で再集計する -->
+                    <div id="result-registers" class="result-registers">
+                        <div id="result-register-list" class="register-list" style="display:none;"></div>
+                        <div class="result-register-actions">
+                            <button type="button" id="result-add-folder" class="folder-button">
+                                <i class="fa-solid fa-folder-open"></i> フォルダからレジを追加
+                            </button>
+                            <button type="button" id="result-add-file" class="folder-button">
+                                <i class="fa-solid fa-file-arrow-up"></i> ファイルから追加
+                            </button>
+                        </div>
+                        <p class="folder-hint">次のSDカードに差し替えて追加すると、同じ日付で集計しなおします（この枠にドロップしても追加できます）</p>
+                    </div>
                     <!-- 日付再指定パネル -->
                     <div class="rerun-date-form">
                         <button type="button" id="rerun-toggle-button" class="rerun-toggle-button" aria-expanded="false" aria-controls="rerun-date-panel">
