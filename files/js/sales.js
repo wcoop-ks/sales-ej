@@ -1321,8 +1321,10 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         folderInput.addEventListener('change', function () {
             const files = Array.from(folderInput.files);
-            selectFolderItems(files.map(f => ({ file: f, path: f.webkitRelativePath || f.name })));
             folderInput.value = '';
+            // 「フォルダをアップロードしますか」でキャンセルすると 0 件で通知されるので、何もしない
+            if (files.length === 0) return;
+            selectFolderItems(files.map(f => ({ file: f, path: f.webkitRelativePath || f.name })));
         });
     }
 
