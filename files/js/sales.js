@@ -569,8 +569,8 @@ document.addEventListener('DOMContentLoaded', function () {
             return { q: q, a: a };
         };
 
-        const head = '<th>カテゴリ</th>' + perRegister.map(r => `<th class="amount">${escHtml(r.name)}</th>`).join('') +
-                     '<th class="amount">合計</th>';
+        const head = '<th>カテゴリ</th>' + perRegister.map(r => `<th class="register-col">${escHtml(r.name)}</th>`).join('') +
+                     '<th class="register-col">合計</th>';
         let rows = '';
         const regTotals = perRegister.map(() => ({ q: 0, a: 0 }));
         const all       = { q: 0, a: 0 };

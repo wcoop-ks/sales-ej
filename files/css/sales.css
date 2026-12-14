@@ -416,6 +416,10 @@ a.button:hover {
 .register-matrix .register-payment td {
     background-color: #e8f4fd;
 }
+/* レジ名の見出しは中央寄せ（数字のセルは桁をそろえるため右寄せのまま） */
+.register-matrix th.register-col {
+    text-align: center;
+}
 
 .upload-form {
     display: block;
