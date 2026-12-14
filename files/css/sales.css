@@ -581,10 +581,6 @@ a.button:hover {
     position: relative;
     text-align: left;
 }
-/* 警告ポップアップは表を載せるので広めに取る */
-.help-modal-inner.help-modal-wide {
-    max-width: 880px;
-}
 .help-close {
     position: absolute;
     top: 12px;
@@ -749,6 +745,23 @@ a.button:hover {
     font-size: 13px;
     color: #666;
     margin: 0 0 12px;
+}
+.warning-more {
+    margin: -6px 0 12px;
+    font-size: 13px;
+    color: #666;
+}
+.warning-more summary {
+    cursor: pointer;
+    color: #c8760a;
+}
+.warning-more .warning-desc {
+    margin: 6px 0 0;
+}
+/* 狭い画面では表だけ横スクロール */
+.warning-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 .warning-table {
     width: 100%;

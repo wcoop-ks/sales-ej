@@ -837,17 +837,20 @@ document.addEventListener('DOMContentLoaded', function () {
                 ).join('');
                 warningContainer.innerHTML = `
                     <div class="cancelled-payment-warning${multi ? ' with-register' : ''}">
-                        <p class="warning-title"><i class="fa-solid fa-triangle-exclamation"></i> 一部入金後に解除された会計があります</p>
-                        <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（XE-A207 は戻品、XE-A147 は取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
-                        <table class="warning-table">
-                            <thead><tr>${multi ? '<th>レジ</th>' : ''}<th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
-                            <tbody>${rows}</tbody>
-                        </table>
+                        <p class="warning-title"><i class="fa-solid fa-triangle-exclamation"></i> 一部入金後に解除された会計が ${cancelledWithPayment.length} 件あります</p>
+                        <p class="warning-desc">レジ日計に売上・入金として計上されています。「訂正なし」の会計は二重計上の可能性があるので確認してください。</p>
+                        <details class="warning-more">
+                            <summary>くわしく</summary>
+                            <p class="warning-desc">一部入金したあとに解除すると、レジが残額を自動で補填して会計完了扱いにするため、レジ日計に売上・入金として計上されます。同じ日のそれ以降に同じ分類・単価の打ち消し（XE-A207 は戻品、XE-A147 は取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。</p>
+                        </details>
+                        <div class="warning-table-wrap">
+                            <table class="warning-table">
+                                <thead><tr>${multi ? '<th>レジ</th>' : ''}<th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
+                                <tbody>${rows}</tbody>
+                            </table>
+                        </div>
                     </div>`;
                 warningContainer.style.display = '';
-
-                // ポップアップ表示
-                showWarningPopup(cancelledWithPayment, multi);
             } else {
                 warningContainer.innerHTML = '';
                 warningContainer.style.display = 'none';
@@ -1233,34 +1236,6 @@ document.addEventListener('DOMContentLoaded', function () {
         ).join('<br>');
     }
 
-    // ---- 一部入金後解除の警告ポップアップ ----
-    function showWarningPopup(cancelledList, multi) {
-        const modal = document.getElementById('warning-popup-modal');
-        const body  = document.getElementById('warning-popup-body');
-        if (!modal || !body) return;
-
-        let rows = cancelledList.map(tx =>
-            `<tr>
-                ${multi ? `<td>${escHtml(tx.register || '')}</td>` : ''}
-                <td>${escHtml(tx.date || '')}</td>
-                <td>#${escHtml(tx.txNo || '')}</td>
-                <td class="amount">${numFmt(tx.payment)}</td>
-                <td>${formatCancelledItems(tx.items)}</td>
-                        <td>${formatCorrection(tx.correction)}</td>
-            </tr>`
-        ).join('');
-
-        body.innerHTML = `
-            <p class="warning-desc">以下の会計は残額自動補填によりレジ日計に売上・入金として計上されています。同じ日のそれ以降に同じ分類・単価の打ち消し（XE-A207 は戻品、XE-A147 は取引後訂正）があれば「訂正」欄に表示します（自動判定のため目安です）。訂正がない会計は二重計上の可能性があるので確認してください。</p>
-            <table class="warning-table${multi ? ' with-register' : ''}">
-                <thead><tr>${multi ? '<th>レジ</th>' : ''}<th>日付</th><th>No.</th><th class="amount">金額</th><th>内訳（分類・単価・個数）</th><th>訂正</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table>`;
-
-        modal.classList.add('visible');
-        modal.setAttribute('aria-hidden', 'false');
-    }
-
     // ---- ドロップゾーン ----
     if (dropZone) {
         dropZone.addEventListener('click', function (e) {
@@ -1472,25 +1447,6 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById(prefix + '_year_input').value  = todayY;
         document.getElementById(prefix + '_month_input').value = todayM;
         document.getElementById(prefix + '_day_input').value   = todayD;
-    }
-
-    // ---- 警告ポップアップ ----
-    const warningPopupModal = document.getElementById('warning-popup-modal');
-    const warningPopupClose = document.getElementById('warning-popup-close');
-
-    if (warningPopupClose) {
-        warningPopupClose.addEventListener('click', function () {
-            warningPopupModal.classList.remove('visible');
-            warningPopupModal.setAttribute('aria-hidden', 'true');
-        });
-    }
-    if (warningPopupModal) {
-        warningPopupModal.addEventListener('click', function (e) {
-            if (e.target === warningPopupModal) {
-                warningPopupModal.classList.remove('visible');
-                warningPopupModal.setAttribute('aria-hidden', 'true');
-            }
-        });
     }
 
     // ---- 時間帯別分析: 区切り変更で再描画 ----

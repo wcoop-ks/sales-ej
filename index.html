@@ -143,11 +143,11 @@
                         </div>
                     </div>
 
+                    <!-- 一部入金後解除の警告（見落とさないよう集計表の前に出す） -->
+                    <div id="cancelled-payment-warning" style="display:none;"></div>
+
                     <!-- テーブル出力エリア -->
                     <div id="result-tables"></div>
-
-                    <!-- 一部入金後解除の警告 -->
-                    <div id="cancelled-payment-warning" style="display:none;"></div>
 
                     <!-- 時間帯別分析 -->
                     <div id="timeband-section" style="display:none;">
@@ -203,17 +203,6 @@
                 </div>
             </div>
         </div>
-        <!-- 警告ポップアップ -->
-        <div id="warning-popup-modal" class="help-modal" aria-hidden="true">
-            <div class="help-modal-inner help-modal-wide">
-                <button id="warning-popup-close" class="help-close" aria-label="閉じる">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-                <p class="warning-title"><i class="fa-solid fa-triangle-exclamation"></i> 一部入金後に解除された会計があります</p>
-                <div id="warning-popup-body"></div>
-            </div>
-        </div>
-
         <!-- ヘルプモーダル -->
         <div id="help-modal" class="help-modal" aria-hidden="true">
             <div class="help-modal-inner">
