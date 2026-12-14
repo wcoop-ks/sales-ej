@@ -350,8 +350,12 @@ a.button:hover {
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 10px;
+    margin: 0;           /* 共通の li（枠線・角丸・余白）を打ち消す */
     padding: 6px 0;
+    border: none;
+    border-radius: 0;
     border-top: 1px solid #dcebdc;
+    text-align: left;
 }
 .register-list li:first-child {
     border-top: none;
@@ -373,13 +377,17 @@ a.button:hover {
     color: #ef6c00;
 }
 .register-remove {
-    margin-left: auto;
+    flex: 0 0 auto;
+    width: auto;         /* 共通の button（幅 60%・下余白）を打ち消す */
+    margin: 0 0 0 auto;
     border: none;
+    border-radius: 6px;
     background: none;
     color: #999;
     font-size: 16px;
+    line-height: 1;
     cursor: pointer;
-    padding: 4px 8px;
+    padding: 6px 8px;
 }
 .register-remove:hover {
     color: #c62828;
@@ -415,6 +423,10 @@ a.button:hover {
 }
 .register-matrix .register-payment td {
     background-color: #e8f4fd;
+}
+/* カテゴリ名は集計結果の表と同じく中央寄せ */
+.register-matrix td:first-child {
+    text-align: center;
 }
 /* レジ名の見出しは中央寄せ（数字のセルは桁をそろえるため右寄せのまま） */
 .register-matrix th.register-col {
