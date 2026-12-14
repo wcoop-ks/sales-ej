@@ -869,7 +869,6 @@ document.addEventListener('DOMContentLoaded', function () {
         // 表示切り替え
         uploadFormSection.classList.add('hidden');
         resultSection.classList.add('visible');
-        if (resetButtonFixed) resetButtonFixed.classList.add('visible');
 
         // データがある場合のみrerunパネルを閉じる
         if (analysisResult && Object.keys(analysisResult).length > 0) {
@@ -1431,12 +1430,16 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // ---- リセットボタン ----
-    const resetButtonFixed = document.getElementById('reset-button-fixed');
+    // 読み込んだレジが2台以上あるときは、まとめて消える前に確認する
+    function confirmReset() {
+        if (registers.length >= 2 &&
+            !confirm('読み込んだ ' + registers.length + ' 台のレジをすべて外して、最初の画面に戻りますか？')) return;
+        doReset();
+    }
 
     function doReset() {
         uploadFormSection.classList.remove('hidden');
         resultSection.classList.remove('visible');
-        if (resetButtonFixed) resetButtonFixed.classList.remove('visible');
 
         fileInput.value = '';
         if (folderInput) folderInput.value = '';
@@ -1455,8 +1458,9 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    if (resetButton)      resetButton.addEventListener('click', doReset);
-    if (resetButtonFixed) resetButtonFixed.addEventListener('click', doReset);
+    if (resetButton) resetButton.addEventListener('click', confirmReset);
+    const resultReset = document.getElementById('result-reset');
+    if (resultReset) resultReset.addEventListener('click', confirmReset);
 
     // ---- 当日の日付を初期値にセット ----
     const today  = new Date();

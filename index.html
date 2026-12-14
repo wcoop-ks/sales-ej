@@ -15,7 +15,12 @@
     <main class="main-content">
         <div class="container">
             <div class="col">
-                <h1>電子ジャーナル分析</h1>
+                <div class="page-title">
+                    <h1>電子ジャーナル分析</h1>
+                    <button type="button" id="help-button" class="help-link">
+                        <i class="fa-solid fa-circle-question"></i> 操作手順
+                    </button>
+                </div>
 
                 <!-- アップロードフォーム -->
                 <div class="upload-form" id="upload-form-section">
@@ -92,6 +97,9 @@
                             </button>
                         </div>
                         <p class="folder-hint">次のSDカードに差し替えて追加すると、同じ日付で集計しなおします（この枠にドロップしても追加できます）</p>
+                        <button type="button" id="result-reset" class="text-button">
+                            <i class="fa-solid fa-rotate-left"></i> すべて外して最初から
+                        </button>
                     </div>
                     <!-- 日付再指定パネル -->
                     <div class="rerun-date-form">
@@ -189,20 +197,12 @@
 
                     <div class="result-actions">
                         <button id="reset-button" class="result-action-btn reset">
-                            <i class="fa-solid fa-rotate"></i> 別のファイルで計算
+                            <i class="fa-solid fa-rotate-left"></i> すべて外して最初から
                         </button>
                     </div>
                 </div>
             </div>
         </div>
-        <button id="reset-button-fixed" class="reset-button-fixed" title="別のファイルで計算">
-            <i class="fa-solid fa-rotate"></i>
-        </button>
-        <!-- ヘルプボタン -->
-        <button id="help-button" class="help-button" title="操作手順">
-            <i class="fa-solid fa-circle-info"></i>
-        </button>
-
         <!-- 警告ポップアップ -->
         <div id="warning-popup-modal" class="help-modal" aria-hidden="true">
             <div class="help-modal-inner help-modal-wide">

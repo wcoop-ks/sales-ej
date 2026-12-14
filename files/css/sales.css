@@ -497,11 +497,12 @@ a.button:hover {
     margin: 0;
 }
 .result-action-btn.reset {
-    background-color: #90CAF9;
-    color: white;
+    background-color: #fff;
+    color: #4CAF50;
+    border: 1px solid #4CAF50;
 }
 .result-action-btn.reset:hover {
-    background-color: #64B5F6;
+    background-color: #f0f8f0;
     text-decoration: none;
 }
 .result-action-btn.switch {
@@ -513,56 +514,33 @@ a.button:hover {
     text-decoration: none;
     width: auto;
 }
-.reset-button-fixed {
-    position: fixed;
-    top: 20px;
-    right: 20px;
-    z-index: 1000;
-    display: none;
-    padding: 0;
-    background-color: #90CAF9;
-    color: white;
-    border: none;
-    border-radius: 50%;
-    font-size: 18px;
-    cursor: pointer;
-    width: 50px;
-    height: 50px;
-    align-items: center;
-    justify-content: center;
-    transition: background-color 0.3s ease;
-    margin: 0;
-    width: 50px;
-}
-.reset-button-fixed:hover {
-    background-color: #64B5F6;
-}
-.reset-button-fixed.visible {
-    display: flex;
-}
-
-.help-button {
-    position: fixed;
-    bottom: 24px;
-    right: 24px;
-    z-index: 1000;
-    width: 46px;
-    height: 46px;
-    border-radius: 50%;
-    background-color: #90CAF9;
-    color: white;
-    border: none;
-    font-size: 20px;
-    cursor: pointer;
+/* 見出しの横の「操作手順」 */
+.page-title {
     display: flex;
     align-items: center;
-    justify-content: center;
-    margin: 0;
-    padding: 0;
-    transition: background-color 0.2s;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
 }
-.help-button:hover {
-    background-color: #64B5F6;
+.help-link,
+.text-button {
+    width: auto;
+    margin: 0;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: #4CAF50;
+    font-size: 14px;
+    cursor: pointer;
+}
+.help-link:hover,
+.text-button:hover {
+    background-color: #f0f8f0;
+}
+.text-button {
+    margin-top: 6px;
+    color: #777;
 }
 .help-modal {
     display: none;
@@ -799,8 +777,7 @@ a.button:hover {
     .journal-display-container,
     .result-actions,
     .export-panel,
-    .reset-button-fixed,
-    .help-button,
+    .help-link,
     .help-modal,
     header {
         display: none !important;
