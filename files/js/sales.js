@@ -452,14 +452,16 @@ document.addEventListener('DOMContentLoaded', function () {
         return { bands: bands, categories: categories };
     }
 
-    // PC向け: 時間帯×カテゴリのマトリクス表（各セル「個数 / 金額」）
+    // PC向け: 時間帯×カテゴリのマトリクス表（カテゴリごとに個数・金額の2列）
     function buildTimeBandMatrix(bands, categories) {
         const CCM = getCategoryClassMap();
-        let head = '<th>時間帯</th><th class="amount">会計件数</th>';
+        let head1 = '<th rowspan="2">時間帯</th><th class="amount" rowspan="2">会計件数</th>';
+        let head2 = '';
         for (const c of categories) {
-            head += `<th class="amount category-${escHtml(CCM[c] || '')}">${escHtml(c)}</th>`;
+            head1 += `<th class="register-col category-${escHtml(CCM[c] || '')}" colspan="2">${escHtml(c)}</th>`;
+            head2 += QA_SUBHEAD;
         }
-        head += '<th class="amount">金額合計</th>';
+        head1 += '<th class="amount" rowspan="2">金額合計</th>';
 
         const totals = { count: 0, cat: {}, amt: 0 };
         let rows = '';
@@ -470,8 +472,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 bandAmt += a;
                 totals.cat[c] = totals.cat[c] || { q: 0, a: 0 };
                 totals.cat[c].q += q; totals.cat[c].a += a;
-                const qd = (c === 'パン') ? '—' : numFmt(q);
-                cells += `<td class="amount">${(q !== 0 || a !== 0) ? qd + ' / ¥' + numFmt(a) : '—'}</td>`;
+                cells += qaCells(c, q, a);
             }
             totals.count += b.count; totals.amt += bandAmt;
             rows += `<tr><td>${escHtml(b.label)}</td><td class="amount">${numFmt(b.count)}</td>${cells}<td class="amount">¥${numFmt(bandAmt)}</td></tr>`;
@@ -480,17 +481,15 @@ document.addEventListener('DOMContentLoaded', function () {
         let tcells = '';
         for (const c of categories) {
             const t = totals.cat[c] || { q: 0, a: 0 };
-            const qd = (c === 'パン') ? '—' : numFmt(t.q);
-            tcells += `<td class="amount">${qd} / ¥${numFmt(t.a)}</td>`;
+            tcells += qaCells(c, t.q, t.a);
         }
         const totalRow = `<tr class="timeband-total"><td>合計</td><td class="amount">${numFmt(totals.count)}</td>${tcells}<td class="amount">¥${numFmt(totals.amt)}</td></tr>`;
 
         return `<div class="timeband-matrix-wrap">
-            <table class="timeband-matrix">
-                <thead><tr>${head}</tr></thead>
+            <table class="timeband-matrix qa-matrix">
+                <thead><tr>${head1}</tr><tr>${head2}</tr></thead>
                 <tbody>${rows}${totalRow}</tbody>
             </table>
-            <p class="timeband-legend">各カテゴリのセル：個数 / 金額</p>
         </div>`;
     }
 
@@ -557,20 +556,29 @@ document.addEventListener('DOMContentLoaded', function () {
     window.SalesPriceBreakdown = { build: buildPriceBreakdown, exclude: PRICE_BREAKDOWN_EXCLUDE };
 
     // ---- 結果テーブル描画 ----
+    // ---- 個数・金額の2列セル（レジ別・時間帯別の表で共通）----
+    // 1つのセルに「個数 / 金額」と書くと桁がそろわないので、薄い線で区切った2列に分ける。
+    // どちらも0なら2列をまとめて「—」。パンは単価で登録されないので個数は「—」
+    function qaCells(cat, q, a) {
+        if (q === 0 && a === 0) return '<td class="qa-empty" colspan="2">—</td>';
+        const qd = cat === 'パン' ? '<span class="q-none">—</span>' : numFmt(q);
+        return `<td class="amount q">${qd}</td><td class="amount a">¥${numFmt(a)}</td>`;
+    }
+    const QA_SUBHEAD = '<th class="q">個数</th><th class="a">金額</th>';
+
     // ---- レジ別の内訳表（複数レジを合算したときだけ表示）----
-    // 各セル「個数 / 金額」。パンは単価で登録されないので個数は出さない
     function buildRegisterBreakdown(perRegister, sortedCategories, CATEGORY_CLASS_MAP) {
-        const cell = (cat, q, a) => (q !== 0 || a !== 0)
-            ? (cat === 'パン' ? '—' : numFmt(q)) + ' / ¥' + numFmt(a)
-            : '—';
         const sumCat = (stats, cat) => {
             let q = 0, a = 0;
             for (const [p, c] of Object.entries(stats[cat] || {})) { q += c; a += Number(p) * c; }
             return { q: q, a: a };
         };
 
-        const head = '<th>カテゴリ</th>' + perRegister.map(r => `<th class="register-col">${escHtml(r.name)}</th>`).join('') +
-                     '<th class="register-col">合計</th>';
+        const cols  = perRegister.map(r => r.name).concat(['合計']);
+        const head1 = '<th rowspan="2">カテゴリ</th>' +
+                      cols.map(n => `<th class="register-col" colspan="2">${escHtml(n)}</th>`).join('');
+        const head2 = cols.map(() => QA_SUBHEAD).join('');
+
         let rows = '';
         const regTotals = perRegister.map(() => ({ q: 0, a: 0 }));
         const all       = { q: 0, a: 0 };
@@ -580,37 +588,35 @@ document.addEventListener('DOMContentLoaded', function () {
                 const { q, a } = sumCat(r.categoryStats, cat);
                 cq += q; ca += a;
                 regTotals[i].q += q; regTotals[i].a += a;
-                cells += `<td class="amount">${cell(cat, q, a)}</td>`;
+                cells += qaCells(cat, q, a);
             });
             if (cq === 0 && ca === 0 && cat !== 'パン') continue;
             all.q += cq; all.a += ca;
             const cls = CATEGORY_CLASS_MAP[cat] || '';
-            rows += `<tr class="category-${escHtml(cls)}"><td>${escHtml(cat)}</td>${cells}<td class="amount">${cell(cat, cq, ca)}</td></tr>`;
+            rows += `<tr class="category-${escHtml(cls)}"><td>${escHtml(cat)}</td>${cells}${qaCells(cat, cq, ca)}</tr>`;
         }
-        rows += '<tr class="timeband-total"><td>合計</td>' +
-            regTotals.map(t => `<td class="amount">${numFmt(t.q)} / ¥${numFmt(t.a)}</td>`).join('') +
-            `<td class="amount">${numFmt(all.q)} / ¥${numFmt(all.a)}</td></tr>`;
+        const totalCell = t => `<td class="amount q">${numFmt(t.q)}</td><td class="amount a">¥${numFmt(t.a)}</td>`;
+        rows += '<tr class="timeband-total"><td>合計</td>' + regTotals.map(totalCell).join('') + totalCell(all) + '</tr>';
 
         const payRow = (label, key) => {
             let sum = 0, cells = '';
             for (const r of perRegister) {
                 const v = r.paymentStats ? r.paymentStats[key] : 0;
                 sum += v;
-                cells += `<td class="amount">¥${numFmt(v)}</td>`;
+                cells += `<td class="q"></td><td class="amount a">¥${numFmt(v)}</td>`;
             }
-            return `<tr class="register-payment"><td>${escHtml(label)}</td>${cells}<td class="amount">¥${numFmt(sum)}</td></tr>`;
+            return `<tr class="register-payment"><td>${escHtml(label)}</td>${cells}<td class="q"></td><td class="amount a">¥${numFmt(sum)}</td></tr>`;
         };
         rows += payRow('現金', 'cash');
         rows += payRow(getCreditLabel(), 'credit');
 
         return `<h3 class="register-heading" style="margin-top:40px;">レジ別</h3>
             <div class="register-matrix-wrap">
-                <table class="timeband-matrix register-matrix">
-                    <thead><tr>${head}</tr></thead>
+                <table class="timeband-matrix register-matrix qa-matrix">
+                    <thead><tr>${head1}</tr><tr>${head2}</tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
-            </div>
-            <p class="timeband-legend register-heading">各カテゴリのセル：個数 / 金額</p>`;
+            </div>`;
     }
 
     function renderResults(analysisResult, paymentStats, cancelledWithPayment, everRegistered, startDate, endDate, filteredContent, endExplicit, perRegister) {

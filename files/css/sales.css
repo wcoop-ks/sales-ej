@@ -424,6 +424,42 @@ a.button:hover {
 .register-matrix .register-payment td {
     background-color: #e8f4fd;
 }
+/* 個数・金額の2列（レジ別・時間帯別）: 間の線を薄くし、数字は等幅で桁をそろえる */
+.qa-matrix {
+    font-variant-numeric: tabular-nums;
+}
+.qa-matrix td.q,
+.qa-matrix th.q {
+    border-right-color: #eee;
+    padding-right: 6px;
+}
+.qa-matrix td.a,
+.qa-matrix th.a {
+    border-left-color: #eee;
+    padding-left: 6px;
+}
+.qa-matrix th.q,
+.qa-matrix th.a {
+    font-size: 0.8rem;
+    font-weight: normal;
+    color: #888;
+    text-align: right;
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+.qa-matrix th[rowspan] {
+    vertical-align: middle;
+}
+.qa-matrix .qa-empty {
+    text-align: center;
+    color: #bbb;
+}
+.qa-matrix .q-none {
+    color: #bbb;
+}
+.timeband-matrix th.register-col {
+    text-align: center;
+}
 /* カテゴリ名は集計結果の表と同じく中央寄せ */
 .register-matrix td:first-child {
     text-align: center;
