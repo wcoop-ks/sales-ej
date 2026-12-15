@@ -15,12 +15,17 @@
     <main class="main-content">
         <div class="container">
             <div class="col">
-                <h1>電子ジャーナル分析</h1>
+                <div class="page-title">
+                    <h1>電子ジャーナル分析</h1>
+                    <button type="button" id="help-button" class="help-link">
+                        <i class="fa-solid fa-circle-question"></i> 操作手順
+                    </button>
+                </div>
 
                 <!-- アップロードフォーム -->
                 <div class="upload-form" id="upload-form-section">
                     <h2>ファイルアップロード</h2>
-                    <p class="instructions">EJFILE.TXTをアップロードしてください（メイン・サブ自動判定、複数ファイル可）</p>
+                    <p class="instructions">EJFILE.TXTをアップロードしてください（機種は自動判定、複数ファイル可）。複数のレジを動かした日は、SDカードごとに続けて追加すると合算して集計します</p>
                     <p id="error-message" style="color:red; display:none;"></p>
 
                     <div class="form-group">
@@ -38,8 +43,8 @@
                         <button type="button" id="folder-button" class="folder-button">
                             <i class="fa-solid fa-folder-open"></i> フォルダを選択
                         </button>
-                        <p class="folder-hint">SDカードの SHARP フォルダ（または中の ECRXXX10 = メイン / ECRXXX15 = サブ）を選ぶと、EJFILE.TXT をまとめて読み込みます</p>
-                        <div id="reg-choice" class="reg-choice" style="display:none;"></div>
+                        <p class="folder-hint">SDカードの SHARP フォルダ（または中の ECRXXX10 = XE-A207 / ECRXXX15 = XE-A147）を選ぶと、EJFILE.TXT をまとめて読み込みます。SDカード1枚が1台のレジになります（POS2・POS3 は1台ずつ追加）</p>
+                        <div id="register-list" class="register-list" style="display:none;"></div>
                         <input type="file" id="journal_folder" webkitdirectory multiple style="display:none;">
                     </div>
 
@@ -80,6 +85,22 @@
                 <div class="result-section" id="result-section">
                     <h2 id="result-title">分析結果</h2>
                     <p id="reg-indicator" class="reg-indicator"></p>
+                    <!-- 結果を見ながらレジ（SDカード）を追加・削除する。変えると同じ日付で再集計する -->
+                    <div id="result-registers" class="result-registers">
+                        <div id="result-register-list" class="register-list" style="display:none;"></div>
+                        <div class="result-register-actions">
+                            <button type="button" id="result-add-folder" class="folder-button">
+                                <i class="fa-solid fa-folder-open"></i> フォルダからレジを追加
+                            </button>
+                            <button type="button" id="result-add-file" class="folder-button">
+                                <i class="fa-solid fa-file-arrow-up"></i> ファイルから追加
+                            </button>
+                        </div>
+                        <p class="folder-hint">次のSDカードに差し替えて追加すると、同じ日付で集計しなおします（この枠にドロップしても追加できます）</p>
+                        <button type="button" id="result-reset" class="text-button">
+                            <i class="fa-solid fa-rotate-left"></i> すべて外して最初から
+                        </button>
+                    </div>
                     <!-- 日付再指定パネル -->
                     <div class="rerun-date-form">
                         <button type="button" id="rerun-toggle-button" class="rerun-toggle-button" aria-expanded="false" aria-controls="rerun-date-panel">
@@ -122,11 +143,11 @@
                         </div>
                     </div>
 
+                    <!-- 一部入金後解除の警告（見落とさないよう集計表の前に出す） -->
+                    <div id="cancelled-payment-warning" style="display:none;"></div>
+
                     <!-- テーブル出力エリア -->
                     <div id="result-tables"></div>
-
-                    <!-- 一部入金後解除の警告 -->
-                    <div id="cancelled-payment-warning" style="display:none;"></div>
 
                     <!-- 時間帯別分析 -->
                     <div id="timeband-section" style="display:none;">
@@ -176,31 +197,12 @@
 
                     <div class="result-actions">
                         <button id="reset-button" class="result-action-btn reset">
-                            <i class="fa-solid fa-rotate"></i> 別のファイルで計算
+                            <i class="fa-solid fa-rotate-left"></i> すべて外して最初から
                         </button>
                     </div>
                 </div>
             </div>
         </div>
-        <button id="reset-button-fixed" class="reset-button-fixed" title="別のファイルで計算">
-            <i class="fa-solid fa-rotate"></i>
-        </button>
-        <!-- ヘルプボタン -->
-        <button id="help-button" class="help-button" title="操作手順">
-            <i class="fa-solid fa-circle-info"></i>
-        </button>
-
-        <!-- 警告ポップアップ -->
-        <div id="warning-popup-modal" class="help-modal" aria-hidden="true">
-            <div class="help-modal-inner help-modal-wide">
-                <button id="warning-popup-close" class="help-close" aria-label="閉じる">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-                <p class="warning-title"><i class="fa-solid fa-triangle-exclamation"></i> 一部入金後に解除された会計があります</p>
-                <div id="warning-popup-body"></div>
-            </div>
-        </div>
-
         <!-- ヘルプモーダル -->
         <div id="help-modal" class="help-modal" aria-hidden="true">
             <div class="help-modal-inner">
@@ -209,14 +211,14 @@
                 </button>
                 <h2>操作手順</h2>
                 <h3>SDカードの取り出し</h3>
-                <h4>メインレジ (XE-A207)</h4>
+                <h4>POS1 (XE-A207)</h4>
                 <p>1. モード切替を押す<br>
                 2. SDカードを選択<br>
                 3. 書き込みのみを選択<br>
                 4. 電子ジャーナルを選択<br>
                 5. 実行を選択<br>
                 6. 実行前の画面に戻ったらSDカードを取り出す</p>
-                <h4>サブレジ (XE-A147)</h4>
+                <h4>POS2・POS3 (XE-A147)</h4>
                 <p>0. 通常通り締め作業（キーを精算に合わせ現/預/替を押す）を行う<br>
                 1. 印字が終わったらSDカードを取り出す</p>
                 <h3>ジャーナル保存場所</h3>
